@@ -76,21 +76,39 @@ fn load_model(model_dir: &Path) -> Result<QwenModel> {
     let model_args = get_model_args(model_dir)?;
     let mut model = QwenModel::new(&model_args)?;
 
-    // Load all shard files (*.safetensors) found in the directory.
-    let mut shard_paths: Vec<PathBuf> = std::fs::read_dir(model_dir)?
-        .filter_map(|e| e.ok())
-        .map(|e| e.path())
-        .filter(|p| {
-            p.extension()
-                .map(|ext| ext == "safetensors")
-                .unwrap_or(false)
-        })
-        .collect();
-    shard_paths.sort();
-
-    for shard in shard_paths {
-        eprintln!("[INFO] Loading weights from {}", shard.display());
-        model.load_safetensors(&shard)?;
+    // If an index.json is present, stream shards in index order.
+    let index_path = model_dir.join("model.safetensors.index.json");
+    if index_path.exists() {
+        let file = std::fs::File::open(&index_path)?;
+        #[derive(serde::Deserialize)]
+        struct IndexFile {
+            weight_map: std::collections::BTreeMap<String, String>,
+        }
+        let idx: IndexFile = serde_json::from_reader(file)?;
+        let mut unique: std::collections::BTreeSet<PathBuf> = std::collections::BTreeSet::new();
+        for filename in idx.weight_map.values() {
+            unique.insert(model_dir.join(filename));
+        }
+        for shard in unique {
+            eprintln!("[INFO] Loading weights from {}", shard.display());
+            model.load_safetensors(&shard)?;
+        }
+    } else {
+        // Fallback: load every .safetensors in directory (single-shard or unknown layout)
+        let mut shard_paths: Vec<PathBuf> = std::fs::read_dir(model_dir)?
+            .filter_map(|e| e.ok())
+            .map(|e| e.path())
+            .filter(|p| {
+                p.extension()
+                    .map(|ext| ext == "safetensors")
+                    .unwrap_or(false)
+            })
+            .collect();
+        shard_paths.sort();
+        for shard in shard_paths {
+            eprintln!("[INFO] Loading weights from {}", shard.display());
+            model.load_safetensors(&shard)?;
+        }
     }
 
     Ok(model)
