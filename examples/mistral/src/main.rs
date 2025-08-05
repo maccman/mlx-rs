@@ -25,7 +25,7 @@ use clap::Parser;
 #[command(about = "Mistral inference example")]
 pub struct Cli {
     /// The message to be processed by the model
-    #[clap(long, default_value = "In the begging the Unverse was created.")]
+    #[clap(long, default_value = "In the beginning the Universe was created.")]
     prompt: String,
 
     /// Maximum number of tokens to generate
